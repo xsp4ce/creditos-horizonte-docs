@@ -1,0 +1,142 @@
+# Pase a producción — pendiente
+
+Cambios hechos entre el 13/11/2026 y el 15/11/2026 que todavía no están en producción (`trolley.proxy.rlwy.net`).
+Ya están probados a mano contra la base de pruebas (`metro`).
+
+## 1. Qué se va a desplegar
+
+**Backend** (commit sugerido: `add net charge, bank balance validation and split balance request dtos` + `add general balance module for admin`)
+- Agentes: cargo neto, saldo bancario obligatorio (409 si no coincide), `GET /api/v1/agents/previous-balance`.
+- Balance: requests separados en Create/Update, `version` en la respuesta.
+- Módulo nuevo `generalbalance`: `/api/v1/general-balances`, solo ADMIN. Se genera automático (retiros de agentes, pagos R, préstamos desembolsados, devoluciones) y se recalcula con `POST /{id}/recalculate`.
+- Devoluciones: `refunded_at` y `refunded_by` al marcar DEVUELTO.
+- Balance del agente: solo dinero entregado es manual; cobranza, vales y devoluciones se calculan con lo que registró el agente en el día; `POST /api/v1/balances/{id}/recalculate`; caja anterior = balance de ayer del agente o 0.
+
+**Frontend** (commit sugerido: `add net charge, bank balance check and previous balance preview to agent form` + `add general balance view for admin and keep roles claim in session`)
+- Formulario de agentes con claves en inglés, `version`, saldo bancario y vista previa del saldo anterior.
+- Balance: si el usuario es ADMIN usa Balance General (título y ticket "BALANCE GENERAL").
+- `lib/auth0.ts`: `beforeSessionSaved` conserva el claim `https://www.creditoshorizonte.com/roles` en la sesión.
+
+## 2. Orden
+
+1. Revisar el estado de `trolley` (paso 3).
+2. Aplicar las migraciones que falten en `trolley` (paso 4), **antes** de desplegar el backend.
+3. En Railway (servicio backend → Variables) agregar `APP_RATE_LIMIT_REQUESTS_PER_MINUTE=300` (paso 7).
+4. Push del backend → Railway despliega.
+5. Push del frontend → Railway despliega.
+6. Verificar (paso 5).
+
+Las credenciales de `trolley` no están en `credentials.txt` (ese archivo apunta a `metro`); sacarlas de Railway.
+
+## 3. Revisar el estado de trolley
+
+Producción se creó desde `DDL.txt`, que estaba desactualizado, así que probablemente le faltan V011–V016. Confirmar antes de aplicar nada:
+
+```sql
+SELECT table_name, column_name, data_type
+FROM information_schema.columns
+WHERE table_name IN ('cash_box', 'agent_daily_records', 'balance_daily_records')
+  AND column_name IN ('agent_sub', 'created_at', 'updated_at', 'created_by_name', 'updated_by_name',
+                      'caja_anterior', 'previous_cash', 'bank_balance')
+   OR (table_name = 'loan_refunds' AND column_name IN ('refunded_at', 'refunded_by'))
+ORDER BY table_name, column_name;
+
+SELECT conname, conrelid::regclass FROM pg_constraint
+WHERE conrelid::regclass::text IN ('cash_box', 'agent_daily_records', 'balance_daily_records')
+  AND contype = 'u';
+
+SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'general_balance%';
+```
+
+Cómo leer el resultado:
+
+| Si en trolley… | Falta |
+|---|---|
+| `cash_box` no tiene `UNIQUE(created_by, date)` | V011 |
+| `cash_box.created_at` es `timestamp without time zone` | V012 |
+| `agent_daily_records` tiene `agent_sub` | V013 |
+| `agent_daily_records.created_at` es `timestamp without time zone` | V014 |
+| `balance_daily_records` tiene `caja_anterior` (columnas en español) | V015 |
+| `balance_daily_records` tiene `agent_sub` | V016 |
+| `agent_daily_records` no tiene `bank_balance` | V033 |
+| No existen las tablas `general_balance_*` | V034 |
+| `loan_refunds` no tiene `refunded_at` | V035 |
+| `loan_refunds` no tiene `refunded_by` | V036 |
+| No existe la tabla `notifications` | V037 |
+
+## 4. Aplicar migraciones
+
+Ejecutar todo en **una sola transacción** (`psql -1 -v ON_ERROR_STOP=1 -f ...`) para que, si algo falla, no quede a medias.
+
+- **V011 y V013:** los `ADD COLUMN created_by_name / updated_by_name` fallan si las columnas ya existen (en `metro` ya existían y se quitaron de esas líneas). Revisar con la consulta del paso 3 y quitar esas líneas si corresponde.
+- **V011 y V013:** los `UNIQUE(created_by, date)` fallan si hay duplicados. Producción no tiene registros operativos, pero conviene revisarlo antes:
+  ```sql
+  SELECT created_by, date, count(*) FROM cash_box GROUP BY 1, 2 HAVING count(*) > 1;
+  SELECT created_by, date, count(*) FROM agent_daily_records GROUP BY 1, 2 HAVING count(*) > 1;
+  ```
+- **V013 y V016:** al borrar `agent_sub` también se borran los índices viejos sobre esa columna.
+- **V033:** `bank_balance` es nullable. Si hubiera registros de agente viejos, decidir si se les pone `bank_balance = balance` (como se hizo en `metro`).
+- **V035:** agrega `loan_refunds.refunded_at` y copia `updated_at` a las devoluciones ya DEVUELTO. Desde el deploy, `RefundMarkDevueltoUseCase` lo llena al marcar DEVUELTO.
+- **V036:** agrega `loan_refunds.refunded_by` y copia `updated_by` a las devoluciones ya DEVUELTO (puede no ser exacto si después se editaron observaciones).
+- **V037:** crea `notifications` (descuadres de caja para el admin).
+- **V034:** crea `general_balance_daily_records` (UNIQUE por fecha: se asume un solo ADMIN), `general_balance_income_lines` y `general_balance_expense_lines`.
+
+Orden: V011 → V012 → V013 → V014 → V015 → V016 → V033 → V034 → V035 → V036 → V037 (solo las que falten).
+
+## 5. Verificar después del deploy
+
+- [ ] Volver a correr la consulta del paso 3: todo debe verse como en `metro`.
+- [ ] **Cerrar sesión y volver a entrar** con cada usuario. Las sesiones creadas antes de este deploy no traen el rol (la librería lo descartaba) y el admin vería "Balance" en vez de "Balance General".
+- [ ] Admin: Balance dice "Balance General"; crear un registro (diálogo con fecha) y revisar que dinero entregado, cobranza, vales y devoluciones cuadren con lo del día; probar Recalcular; el ticket dice "BALANCE GENERAL".
+- [ ] Agente: Balance sigue diciendo "Balance" y muestra solo sus registros.
+- [ ] Agente: crear un balance (solo fecha y dinero entregado) y revisar que cobranza, vales y devoluciones sean solo los suyos del día; probar Recalcular.
+- [ ] Agente: crear un registro de Agentes con saldo bancario que coincida (se guarda) y otro que no coincida (Guardar deshabilitado / 409).
+- [ ] Menú lateral: el rol aparece debajo del nombre del usuario.
+
+## 6. Después del pase
+
+- Marcar en `DATABASE.md` que V034, V035, V036, V037 (y las que se apliquen) ya están en producción. Hoy dice "pendiente en producción".
+- Revisar si `DDL.txt` y `DATABASE.md` siguen mostrando `agent_sub`, columnas en español o timestamps sin zona en `cash_box`, `agent_daily_records` y `balance_daily_records`, y actualizarlos.
+- Rotar credenciales (pendiente desde octubre).
+- Borrar este archivo o moverlo a un histórico.
+
+## 7. Tiempo real (SSE)
+
+- Backend: `GET /api/v1/events` (módulo `realtime`). No requiere migración.
+- Verificar con dos agentes en navegadores distintos: crear un préstamo o pago en uno y que la lista del otro se actualice sola.
+- Si a través de Cloudflare la lista no se actualiza al instante, revisar que no esté cacheando ni bufferizando `/api/v1/events` (debe salir `Content-Type: text/event-stream`).
+- [ ] **Antes del deploy del backend**, agregar en Railway `APP_RATE_LIMIT_REQUESTS_PER_MINUTE=300`. El default es 60 por minuto por IP (`app.rate-limit.requests-per-minute`) y los agentes de la oficina comparten la misma IP; con el tiempo real cada evento hace que todas sus pestañas vuelvan a pedir datos. Después del deploy, revisar que no aparezcan 429.
+
+## 8. Caja con cuadre y Notificaciones
+
+- [ ] **Auth0 Action (Login flow)**: debe incluir el nombre en el access token. Si ya se hizo para pruebas, en producción es el mismo tenant y no hay que repetirlo:
+  ```js
+  api.accessToken.setCustomClaim(`${namespace}/name`, event.user.name);
+  ```
+- Requiere V037.
+- [ ] Agente: sin registro de Agentes y Balance del día, Guardar en Caja está deshabilitado.
+- [ ] Agente: caja que no cuadra → "La caja no coincide", no se guarda; al admin le llega la notificación al instante (contador en el menú).
+- [ ] Agente: caja que cuadra → "La caja coincide" y se guarda.
+- [ ] Admin: en Notificaciones ve agente (nombre), fecha, monto ingresado, esperado, diferencia y desglose; marcar leída / todas.
+
+## 9. Proxy del backend en Next (token fuera del navegador)
+
+- El frontend ya no llama al backend directo: todo va a `/api/backend/...` (`app/api/backend/[...path]/route.ts`), que agrega el token de Auth0 en el servidor. Ya no existe la cookie `access_token`; el middleware borra la que tengan los usuarios.
+- [ ] **Antes del deploy del frontend**, en Railway (servicio frontend → Variables) agregar `BACKEND_URL` con la URL del backend. Puede ser la interna (`http://<backend>.railway.internal:<puerto>`). Si no se agrega, usa `NEXT_PUBLIC_BACKEND_URL`.
+- El proxy reenvía `X-Forwarded-For`, así que el rate limit sigue siendo por IP del usuario. Después del deploy, revisar que no aparezcan 429.
+- [ ] En el navegador (Network): las llamadas salen a `/api/backend/api/v1/...` y no hay cookie `access_token`.
+- [ ] Tiempo real sigue funcionando a través del proxy (si no, revisar buffering de `/api/backend/api/v1/events`).
+- [ ] Descargar un PDF (vale, recibo, devolución).
+- [ ] Con la sesión vencida, cualquier acción manda al login y vuelve a la página.
+
+## 10. Otros cambios del 16–17/11/2026 (sin migración)
+
+- Backend: pagos, préstamos, facturas y devoluciones guardan `created_by_name` (claim `name` del token). Los registros antiguos muestran "—".
+- Backend: pagos aceptan desde S/ 0.01 y máximo 2 decimales.
+- Backend: errores de negocio (anular préstamo con pagos, descuento inválido) responden 409 con el motivo; "no encontrado" responde 404; `IllegalArgumentException` responde 400.
+- Frontend: inputs numéricos reemplazados por `NumericInput` (sin flechas, sin "0123", sin cambio con la rueda).
+- Frontend: Registrar caja deshabilitado sin Agentes y Balance de hoy; fechas por defecto de Caja y Agentes se recalculan al abrir el formulario.
+- Frontend: "Total a pagar" de cada cuota descuenta lo ya pagado.
+- Frontend: recibos y devoluciones ya no se imprimen solos; solo con el botón Imprimir.
+- Frontend: respuesta 401 redirige al login.
+- [ ] Registrar un pago y revisar que "Registrado por" muestre el nombre en Pagos, Kardex e Impuestos (préstamo nuevo).

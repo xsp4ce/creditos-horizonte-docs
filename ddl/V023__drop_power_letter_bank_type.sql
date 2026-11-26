@@ -1,0 +1,1 @@
+ALTER TABLE customer_legal_documents DROP COLUMN power_letter_bank_type_id;

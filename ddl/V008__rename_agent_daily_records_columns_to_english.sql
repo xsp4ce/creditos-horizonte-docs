@@ -1,0 +1,11 @@
+ALTER TABLE agent_daily_records RENAME COLUMN cargo          TO charge;
+ALTER TABLE agent_daily_records RENAME COLUMN comision       TO commission;
+ALTER TABLE agent_daily_records RENAME COLUMN depositos      TO deposits;
+ALTER TABLE agent_daily_records RENAME COLUMN cobranza       TO collections;
+ALTER TABLE agent_daily_records RENAME COLUMN otros          TO other;
+ALTER TABLE agent_daily_records RENAME COLUMN total_ingresos TO total_income;
+ALTER TABLE agent_daily_records RENAME COLUMN retiros        TO withdrawals;
+ALTER TABLE agent_daily_records RENAME COLUMN sobrante       TO surplus;
+ALTER TABLE agent_daily_records RENAME COLUMN abono          TO credit;
+ALTER TABLE agent_daily_records RENAME COLUMN total_egresos  TO total_expenses;
+ALTER TABLE agent_daily_records RENAME COLUMN saldo          TO balance;
