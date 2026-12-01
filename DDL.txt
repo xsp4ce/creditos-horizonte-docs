@@ -756,8 +756,15 @@ create table loan_payments
     created_by_name varchar(150),
     updated_by_name varchar(150),
     recibo_pdf_key  varchar(500),
-    observations    varchar(500)
+    observations    varchar(500),
+    credit_amount   numeric(12, 2) default 0 not null,
+    payment_method  varchar(10) default 'CASH'::character varying not null
+        constraint chk_loan_payments_payment_method
+            check ((payment_method)::text = ANY ((ARRAY ['CASH'::character varying, 'BANK'::character varying])::text[]))
 );
+
+create index idx_loan_payments_paid_date_payment_method
+    on loan_payments (paid_date, payment_method);
 
 alter table loan_payments
     owner to postgres;
@@ -849,8 +856,16 @@ create table loans
     updated_by_name     varchar(150),
     tcem                numeric(10, 6)                                               not null,
     vale_pdf_key        varchar(500),
-    observations        varchar(500)
+    observations        varchar(500),
+    credit_balance      numeric(12, 2) default 0 not null,
+    on_hold_since       date,
+    renewed_from_loan_id uuid
+        references loans,
+    cash_disbursed      numeric(12, 2)                                               not null
 );
+
+create index idx_loans_renewed_from_loan_id
+    on loans (renewed_from_loan_id);
 
 alter table loans
     owner to postgres;

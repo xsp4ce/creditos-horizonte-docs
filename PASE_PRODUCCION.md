@@ -46,6 +46,12 @@ WHERE conrelid::regclass::text IN ('cash_box', 'agent_daily_records', 'balance_d
   AND contype = 'u';
 
 SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'general_balance%';
+
+SELECT table_name, column_name FROM information_schema.columns
+WHERE (table_name = 'loan_payments' AND column_name IN ('payment_method', 'credit_amount'))
+   OR (table_name = 'loans' AND column_name IN ('credit_balance', 'on_hold_since',
+                                              'renewed_from_loan_id', 'cash_disbursed'))
+ORDER BY table_name, column_name;
 ```
 
 Cómo leer el resultado:
@@ -63,6 +69,9 @@ Cómo leer el resultado:
 | `loan_refunds` no tiene `refunded_at` | V035 |
 | `loan_refunds` no tiene `refunded_by` | V036 |
 | No existe la tabla `notifications` | V037 |
+| `loan_payments` no tiene `payment_method` | V038 |
+| `loans` no tiene `credit_balance` / `on_hold_since` o `loan_payments` no tiene `credit_amount` | V039 |
+| `loans` no tiene `renewed_from_loan_id` / `cash_disbursed` | V040 |
 
 ## 4. Aplicar migraciones
 
@@ -80,8 +89,12 @@ Ejecutar todo en **una sola transacción** (`psql -1 -v ON_ERROR_STOP=1 -f ...`)
 - **V036:** agrega `loan_refunds.refunded_by` y copia `updated_by` a las devoluciones ya DEVUELTO (puede no ser exacto si después se editaron observaciones).
 - **V037:** crea `notifications` (descuadres de caja para el admin).
 - **V034:** crea `general_balance_daily_records` (UNIQUE por fecha: se asume un solo ADMIN), `general_balance_income_lines` y `general_balance_expense_lines`.
+- **V038:** agrega `loan_payments.payment_method` (`CASH`/`BANK`, NOT NULL, default `CASH`, CHECK) e índice `(paid_date, payment_method)`. Los pagos existentes quedan como `CASH`.
+- **V039:** agrega `loans.credit_balance` (default 0), `loans.on_hold_since` y `loan_payments.credit_amount` (default 0). Requerida por el backend: sin ella fallan las consultas de préstamos y pagos.
+- **V040:** agrega `loans.renewed_from_loan_id` (FK → loans) y `loans.cash_disbursed`; copia `amount` a `cash_disbursed` en los préstamos existentes y luego lo deja NOT NULL. Requerida por el backend: sin ella falla cualquier lectura de préstamos.
+- V038, V039 y V040 se aplicaron en `metro` el 29/11/2026 sin errores. Van juntas y en orden, porque el backend de `feature/standby` usa las tres.
 
-Orden: V011 → V012 → V013 → V014 → V015 → V016 → V033 → V034 → V035 → V036 → V037 (solo las que falten).
+Orden: V011 → V012 → V013 → V014 → V015 → V016 → V033 → V034 → V035 → V036 → V037 → V038 → V039 → V040 (solo las que falten).
 
 ## 5. Verificar después del deploy
 
@@ -95,7 +108,7 @@ Orden: V011 → V012 → V013 → V014 → V015 → V016 → V033 → V034 → V
 
 ## 6. Después del pase
 
-- Marcar en `DATABASE.md` que V034, V035, V036, V037 (y las que se apliquen) ya están en producción. Hoy dice "pendiente en producción".
+- Marcar en `DATABASE.md` que V034–V040 (y las que se apliquen) ya están en producción. Hoy dice "pendiente en producción".
 - Revisar si `DDL.txt` y `DATABASE.md` siguen mostrando `agent_sub`, columnas en español o timestamps sin zona en `cash_box`, `agent_daily_records` y `balance_daily_records`, y actualizarlos.
 - Rotar credenciales (pendiente desde octubre).
 - Borrar este archivo o moverlo a un histórico.
@@ -140,3 +153,36 @@ Orden: V011 → V012 → V013 → V014 → V015 → V016 → V033 → V034 → V
 - Frontend: recibos y devoluciones ya no se imprimen solos; solo con el botón Imprimir.
 - Frontend: respuesta 401 redirige al login.
 - [ ] Registrar un pago y revisar que "Registrado por" muestre el nombre en Pagos, Kardex e Impuestos (préstamo nuevo).
+
+## 11. Saldo a favor, stand by, renovación y reportes (29–30/11/2026)
+
+Rama `feature/standby` (backend y frontend). Antes de producción: pasarla a `dev` y luego a `main`. Requiere V038, V039 y V040 (paso 4).
+
+**Backend**
+- Medio de pago en cada pago (`paymentMethod`: `CASH`/`BANK`, obligatorio). Balance y Balance General suman como cobranza solo `CASH`.
+- Pago que no cubre la cuota: mora → interés → resto a saldo a favor; préstamo y cuotas pendientes pasan a `ON_HOLD` (stand by), interés y mora congelados a `on_hold_since`. En stand by no se reciben pagos ni descuentos.
+- Lista de préstamos: filtro por defecto `OPEN` (ACTIVE + ON_HOLD).
+- Liquidar: `GET /api/v1/loans/{id}/settlement`, `POST /api/v1/loans/{id}/settle`.
+- Aplicar a capital: `GET/POST /api/v1/loans/{id}/apply-credit` (cierra la cuota en stand by, recalcula las restantes y agrega una al final; bloqueado si el saldo no cubre interés y mora pendientes).
+- Renovar: `GET /api/v1/loans/{id}/renewal?amount=`, `POST /api/v1/loans/{id}/renew`. Préstamo anterior → `RENEWED`; el nuevo guarda `renewed_from_loan_id` y `cash_disbursed`.
+- Balance y Balance General: "vales" suman `cash_disbursed` en vez de `amount`.
+- Notificaciones al admin: `LOAN_SETTLED`, `LOAN_CREDIT_APPLIED`, `LOAN_RENEWED`.
+- Reportes: medio de pago y saldo a favor en operaciones; cartera con estado, saldo a favor y mora; `GET /api/v1/reports/customer-debt`; `GET /api/v1/reports/expected-interest`.
+
+**Frontend**
+- Selector Efectivo/Banco al pagar; columnas "Medio" y "A favor" en pagos e historial; recibo con medio de pago y saldo a favor.
+- Estado "Stand by" y "Renovado"; aviso en el detalle del préstamo; botones Renovar, Liquidar y Aplicar a capital.
+- Vale con "Renueva" y "Efectivo entregado" / "Pagó el cliente".
+- Reportes nuevos (deuda por cliente, interés esperado vs cobrado) y Kardex con `?customerId=`.
+
+**Verificar después del deploy**
+- [ ] Pago en efectivo y por banco; Balance del agente y Balance General suman solo efectivo.
+- [ ] Pago menor a la cuota → préstamo en stand by con saldo a favor; no permite pagar.
+- [ ] Liquidar un préstamo en stand by; Balance suma solo el efectivo cobrado.
+- [ ] Aplicar a capital: cronograma con fechas corridas y una cuota más; préstamo vuelve a Activo.
+- [ ] Renovar con resultado positivo y negativo; vales del Balance = efectivo entregado; factura Nubefact del préstamo nuevo.
+- [ ] Notificaciones del admin para liquidar, aplicar a capital y renovar.
+- [ ] Reportes: totales efectivo/banco, cartera, deuda por cliente, interés esperado e impresión.
+
+**Pendiente (no bloquea el pase)**
+- Nota de crédito en Nubefact por el interés facturado que no se cobra al renovar (y al anular préstamos). Confirmar con el contador.

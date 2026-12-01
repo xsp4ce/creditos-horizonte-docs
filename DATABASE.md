@@ -250,7 +250,11 @@ Banco, tipo de cuenta y número de cuenta del cliente, compartidos por la tarjet
 | total_payment | BigDecimal | numeric(12,2) | NOT NULL | Suma total de pagos |
 | total_interest | BigDecimal | numeric(12,2) | NOT NULL | Suma total de intereses |
 | outstanding_balance | BigDecimal | numeric | NOT NULL | default 0. Capital pendiente |
-| status | String | varchar(20) | NOT NULL | default 'ACTIVE' |
+| status | String | varchar(20) | NOT NULL | default 'ACTIVE'. Valores: ACTIVE, ON_HOLD (stand by), PAID, REVERSED, RENEWED (cerrado por una renovación) |
+| credit_balance | BigDecimal | numeric(12,2) | NOT NULL | (V039) Saldo a favor: lo que sobró de pagos que no cubrieron la cuota, después de mora e interés. Default 0 |
+| on_hold_since | LocalDate | date | nullable | (V039) Fecha del pago que dejó el préstamo en stand by. Mientras está ON_HOLD, interés y mora se calculan a esta fecha (congelados) |
+| renewed_from_loan_id | UUID | uuid | nullable | (V040) FK → loans. Préstamo anterior que este préstamo renovó |
+| cash_disbursed | BigDecimal | numeric(12,2) | NOT NULL | (V040) Efectivo realmente entregado al cliente. = amount en un préstamo normal; en una renovación = max(préstamo nuevo − deuda a cerrar, 0). Balance y Balance General suman esta columna como "vales" |
 | vale_pdf_key | String | varchar(500) | nullable | Clave S3/R2 del PDF del vale |
 | observations | String | varchar(500) | nullable | (V032) Observaciones del vale. Editables; al editarlas se regenera el PDF |
 | created_at | Instant | timestamp with time zone | nullable | default now() |
@@ -336,7 +340,7 @@ INSERT INTO loan_code_sequences (prefix, last_number) VALUES ('P', 0), ('R', 0),
 | planned_principal | BigDecimal | numeric(12,2) | NOT NULL | |
 | planned_interest | BigDecimal | numeric(12,2) | NOT NULL | |
 | planned_balance | BigDecimal | numeric(12,2) | NOT NULL | Saldo después de cuota |
-| status | String | varchar(20) | NOT NULL | default 'PENDING' |
+| status | String | varchar(20) | NOT NULL | default 'PENDING'. Valores: PENDING, PARTIAL (pagos anteriores a V039), PAID, ON_HOLD (stand by), REVERSED |
 | paid_amount | BigDecimal | numeric(12,2) | nullable | |
 | paid_date | LocalDate | date | nullable | |
 | discount | BigDecimal | numeric(15,2) | NOT NULL | default 0. Condonación aplicada |
@@ -380,8 +384,10 @@ INSERT INTO loan_code_sequences (prefix, last_number) VALUES ('P', 0), ('R', 0),
 | code | String | varchar(10) | nullable | UNIQUE. Generado desde loan_code_sequences (prefix 'R') |
 | amount | BigDecimal | numeric | NOT NULL | Monto total ingresado |
 | paid_date | LocalDate | date | NOT NULL | |
+| payment_method | String | varchar(10) | NOT NULL | (V038) Medio de pago: 'CASH' (efectivo) o 'BANK' (banco). Default 'CASH'. Balance y Balance General suman como cobranza solo los CASH; los BANK solo aparecen en reportes |
 | total_applied | BigDecimal | numeric | NOT NULL | Monto efectivamente aplicado a cuotas |
-| surplus | BigDecimal | numeric | NOT NULL | Excedente (amount - total_applied) |
+| surplus | BigDecimal | numeric | NOT NULL | Excedente (amount - total_applied - credit_amount) |
+| credit_amount | BigDecimal | numeric(12,2) | NOT NULL | (V039) Parte del pago que pasó a saldo a favor del préstamo (pago que no cubrió la cuota). Default 0. Cuenta como cobranza (entró dinero), pero no se aplica a cuotas |
 | recibo_pdf_key | String | varchar(500) | nullable | Clave S3/R2 del PDF del recibo |
 | observations | String | varchar(500) | nullable | (V032) Observaciones del recibo. Editables; al editarlas se regenera el PDF |
 | created_at | Instant | timestamp with time zone | NOT NULL | |
