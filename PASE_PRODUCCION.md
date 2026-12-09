@@ -50,7 +50,8 @@ SELECT table_name FROM information_schema.tables WHERE table_name LIKE 'general_
 SELECT table_name, column_name FROM information_schema.columns
 WHERE (table_name = 'loan_payments' AND column_name IN ('payment_method', 'credit_amount'))
    OR (table_name = 'loans' AND column_name IN ('credit_balance', 'on_hold_since',
-                                              'renewed_from_loan_id', 'cash_disbursed'))
+                                              'renewed_from_loan_id', 'cash_disbursed',
+                                              'reversed_at', 'reversed_by'))
 ORDER BY table_name, column_name;
 ```
 
@@ -72,6 +73,7 @@ Cómo leer el resultado:
 | `loan_payments` no tiene `payment_method` | V038 |
 | `loans` no tiene `credit_balance` / `on_hold_since` o `loan_payments` no tiene `credit_amount` | V039 |
 | `loans` no tiene `renewed_from_loan_id` / `cash_disbursed` | V040 |
+| `loans` no tiene `reversed_at` / `reversed_by` | V041 |
 
 ## 4. Aplicar migraciones
 
@@ -93,8 +95,9 @@ Ejecutar todo en **una sola transacción** (`psql -1 -v ON_ERROR_STOP=1 -f ...`)
 - **V039:** agrega `loans.credit_balance` (default 0), `loans.on_hold_since` y `loan_payments.credit_amount` (default 0). Requerida por el backend: sin ella fallan las consultas de préstamos y pagos.
 - **V040:** agrega `loans.renewed_from_loan_id` (FK → loans) y `loans.cash_disbursed`; copia `amount` a `cash_disbursed` en los préstamos existentes y luego lo deja NOT NULL. Requerida por el backend: sin ella falla cualquier lectura de préstamos.
 - V038, V039 y V040 se aplicaron en `metro` el 29/11/2026 sin errores. Van juntas y en orden, porque el backend de `feature/standby` usa las tres.
+- **V041:** agrega `loans.reversed_at` y `loans.reversed_by`; copia `updated_at` / `updated_by` a los préstamos ya extornados (puede no ser exacto si después se editaron sus observaciones). Requerida por el backend: sin ella falla cualquier lectura de préstamos.
 
-Orden: V011 → V012 → V013 → V014 → V015 → V016 → V033 → V034 → V035 → V036 → V037 → V038 → V039 → V040 (solo las que falten).
+Orden: V011 → V012 → V013 → V014 → V015 → V016 → V033 → V034 → V035 → V036 → V037 → V038 → V039 → V040 → V041 (solo las que falten).
 
 ## 5. Verificar después del deploy
 
@@ -108,7 +111,7 @@ Orden: V011 → V012 → V013 → V014 → V015 → V016 → V033 → V034 → V
 
 ## 6. Después del pase
 
-- Marcar en `DATABASE.md` que V034–V040 (y las que se apliquen) ya están en producción. Hoy dice "pendiente en producción".
+- Marcar en `DATABASE.md` que V034–V041 (y las que se apliquen) ya están en producción. Hoy dice "pendiente en producción".
 - Revisar si `DDL.txt` y `DATABASE.md` siguen mostrando `agent_sub`, columnas en español o timestamps sin zona en `cash_box`, `agent_daily_records` y `balance_daily_records`, y actualizarlos.
 - Rotar credenciales (pendiente desde octubre).
 - Borrar este archivo o moverlo a un histórico.
@@ -186,3 +189,24 @@ Rama `feature/standby` (backend y frontend). Antes de producción: pasarla a `de
 
 **Pendiente (no bloquea el pase)**
 - Nota de crédito en Nubefact por el interés facturado que no se cobra al renovar (y al anular préstamos). Confirmar con el contador.
+
+## 12. Ajustes de reportes (09/12/2026)
+
+Requiere V041 (paso 4).
+
+- Préstamos desembolsados filtra por `start_date` (antes por `created_at`) y excluye préstamos extornados.
+- Resumen financiero (corte = fin del rango, o hoy si el rango llega al futuro; sin mora):
+  - Capital desembolsado: suma de préstamos con inicio en el rango.
+  - Por cobrar: al corte, capital pendiente + interés de cuotas vencidas no pagado − saldo a favor, de todos los préstamos no extornados (incluye los de meses anteriores).
+  - Total cobrado: capital + interés aplicados en el rango + saldo a favor generado (sin mora ni excedentes; en una renovación incluye la deuda cerrada con el préstamo nuevo).
+  - Total a recuperar = por cobrar + cobrado = saldo anterior (por cobrar al día previo al rango) + desembolsado + intereses del periodo.
+- Préstamos desembolsados muestra "Efectivo entregado" (`cash_disbursed`) por préstamo y en total; la fecha es la de inicio.
+- Pagos recibidos excluye los registros con monto 0 (aplicar a capital y renovaciones donde el cliente no paga).
+- Extornos filtra por `reversed_at` en hora de Lima (antes `updated_at` en UTC, que cambiaba al editar el préstamo).
+- Préstamos desembolsados muestra "Cuotas pagadas" (pagadas/total del cronograma).
+- Nueva sección y tarjeta "Préstamos cancelados": préstamos `PAID` o `RENEWED` cuyo último pago cae en el rango; muestra cómo se cerró (Pagado / Renovado → préstamo nuevo), interés y mora cobrados durante todo el préstamo y ganancia = interés + mora.
+
+**Verificar**
+- [ ] Reportes con "Hoy", "Esta semana" y un rango: las tarjetas de Préstamos, Pagos y Extornos cuentan solo lo de esas fechas.
+- [ ] Extornar un préstamo y revisar que aparezca en Extornos del día, también después de las 7 p. m.
+

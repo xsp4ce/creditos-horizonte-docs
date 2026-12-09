@@ -255,6 +255,8 @@ Banco, tipo de cuenta y número de cuenta del cliente, compartidos por la tarjet
 | on_hold_since | LocalDate | date | nullable | (V039) Fecha del pago que dejó el préstamo en stand by. Mientras está ON_HOLD, interés y mora se calculan a esta fecha (congelados) |
 | renewed_from_loan_id | UUID | uuid | nullable | (V040) FK → loans. Préstamo anterior que este préstamo renovó |
 | cash_disbursed | BigDecimal | numeric(12,2) | NOT NULL | (V040) Efectivo realmente entregado al cliente. = amount en un préstamo normal; en una renovación = max(préstamo nuevo − deuda a cerrar, 0). Balance y Balance General suman esta columna como "vales" |
+| reversed_at | Instant | timestamp with time zone | nullable | (V041) Fecha y hora del extorno. Se llena al extornar; el reporte de extornos filtra por esta fecha en hora de Lima |
+| reversed_by | String | varchar(255) | nullable | (V041) Usuario que hizo el extorno |
 | vale_pdf_key | String | varchar(500) | nullable | Clave S3/R2 del PDF del vale |
 | observations | String | varchar(500) | nullable | (V032) Observaciones del vale. Editables; al editarlas se regenera el PDF |
 | created_at | Instant | timestamp with time zone | nullable | default now() |
