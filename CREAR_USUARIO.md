@@ -1,7 +1,7 @@
 # Manual de Usuario: Registro de un Nuevo Cliente
 
 **Sistema:** Créditos Horizonte
-**Versión del documento:** 1.0 (en elaboración)
+**Versión del documento:** 1.0
 
 ---
 
@@ -191,7 +191,7 @@ Ejemplos de detalle: *Facebook*, *Volante en el mercado central*, *Anuncio en Ra
 
 #### Consideraciones sobre las referencias
 
-- Si no se registra ninguna referencia, el sistema mostrará el mensaje *"Se necesita al menos una referencia."* y no permitirá avanzar.
+- Si no se registra ninguna referencia, el sistema mostrará el mensaje *"Se requiere al menos una referencia."* y no permitirá avanzar.
 - Si se cambia el tipo de una referencia ya completada, se borrarán los datos que no correspondan al nuevo tipo.
 - Para el nombre y el teléfono de una persona se aplican las mismas reglas que para los datos personales del cliente: sin números ni símbolos en el nombre, y sin espacios, guiones ni prefijo de país en el teléfono.
 
@@ -270,23 +270,45 @@ Este bloque se muestra siempre, sin importar el tipo de trabajo elegido.
 
 En esta etapa se registran las dos tarjetas del cliente: la **tarjeta principal** y la **tarjeta secundaria**. **Ambas son obligatorias.**
 
-La tarjeta secundaria es una extensión de la principal: pertenece al mismo banco y está asociada a la misma cuenta. Por eso, el **banco**, el **tipo de cuenta** y el **número de cuenta** se ingresan una sola vez, en la tarjeta principal, y se aplican automáticamente a la secundaria.
+La tarjeta secundaria es una extensión de la principal: pertenece al mismo banco y está asociada a la misma cuenta. Por eso, el **banco**, el **tipo de cuenta** y el **número de cuenta** se ingresan una sola vez, en el bloque **Datos Generales**, y se aplican a ambas tarjetas.
 
-### 7.1 Tarjeta principal
+### 7.1 Datos Generales
 
 | Dato | ¿Obligatorio? | Condiciones |
 |---|---|---|
-| **Banco** | Sí | Se elige de una lista. También se aplica a la tarjeta secundaria. |
-| **Tipo de cuenta** | Sí | Se elige de una lista. También se aplica a la tarjeta secundaria. |
-| **Número de cuenta** | Sí | También se aplica a la tarjeta secundaria. |
+| **Banco** | Sí | Se elige de una lista. Se aplica a ambas tarjetas. |
+| **Tipo de cuenta** | Sí | Se elige de una lista. Se aplica a ambas tarjetas. |
+| **Número de cuenta** | Sí | Máximo 40 caracteres. Se aplica a ambas tarjetas. |
 
-*Las condiciones de los demás datos de esta sección están en elaboración.*
+### 7.2 Tarjeta principal
 
-### 7.2 Tarjeta secundaria
+| Dato | ¿Obligatorio? | Condiciones |
+|---|---|---|
+| **Número de tarjeta** | Sí | Hasta 16 números. |
+| **Fecha de expiración** | Sí | Mes y año, en formato MM / AA. La tarjeta no debe estar vencida. |
 
-En este bloque no se solicitan el banco, el tipo de cuenta ni el número de cuenta, ya que se toman de la tarjeta principal.
+El titular de la tarjeta principal es el propio cliente: el sistema toma sus nombres y apellidos de la Etapa 1, por lo que no se solicitan en este bloque.
 
-*Las condiciones de los datos de esta sección están en elaboración.*
+### 7.3 Tarjeta secundaria
+
+| Dato | ¿Obligatorio? | Condiciones |
+|---|---|---|
+| **Nombres** | Sí | Nombre completo del titular de la tarjeta secundaria. Máximo 150 caracteres. |
+| **Tipo de documento** | Sí | Documento de identidad del titular. Se elige de una lista. |
+| **Número de documento** | Sí | Máximo 20 caracteres. |
+| **Número de tarjeta** | Sí | Hasta 16 números. |
+| **Fecha de expiración** | Sí | Mes y año, en formato MM / AA. La tarjeta no debe estar vencida. |
+
+En este bloque no se solicitan el banco, el tipo de cuenta ni el número de cuenta, ya que se toman de **Datos Generales**.
+
+### 7.4 Consideraciones sobre la información bancaria
+
+- **Número de tarjeta:** escriba solo los números. El sistema los agrupa automáticamente de cuatro en cuatro (por ejemplo, *1234 5678 9012 3456*) y elimina cualquier carácter que no sea un número.
+- **Fecha de expiración:** escriba el mes y los dos últimos números del año, sin separadores; el sistema agrega la barra automáticamente (por ejemplo, *0828* se muestra como *08 / 28*). Si la fecha está incompleta, se mostrará el mensaje *"La fecha debe tener el formato MM / AA."*
+- El mes debe estar entre 01 y 12; en caso contrario se mostrará el mensaje *"El mes debe estar entre 01 y 12."*
+- Se acepta una tarjeta que vence en el mes actual, pero no una que venció en un mes anterior. El mes actual se toma según la fecha en Perú (hora de Lima). Si la tarjeta está vencida, se mostrará el mensaje *"La tarjeta está vencida."* y no se podrá avanzar.
+- Al modificar un cliente cuya tarjeta ya venció, será necesario actualizar la fecha de expiración (o la tarjeta) antes de guardar cualquier cambio.
+- El titular de la tarjeta secundaria puede ser una persona distinta del cliente. En su número de documento no se revisa la cantidad exacta de números según el tipo de documento, solo que no supere los 20 caracteres.
 
 ---
 
@@ -336,7 +358,27 @@ Este bloque es **opcional**: puede dejarse vacío si el cliente no cuenta con un
 
 ## 9. Etapa 5: Comentarios
 
-*Sección en elaboración.*
+En esta etapa se pueden registrar observaciones adicionales sobre el cliente, por ejemplo acuerdos especiales, horarios en los que se le puede contactar o cualquier dato que no tenga un campo propio en el formulario.
+
+Este bloque es **opcional**: el formulario se abre sin comentarios y puede enviarse sin agregar ninguno.
+
+| Dato | ¿Obligatorio? | Condiciones |
+|---|---|---|
+| **Comentario** | No | Máximo 500 caracteres por comentario. |
+
+### Cómo agregar un comentario
+
+1. Presione el botón **Añadir comentario**. Aparecerá un recuadro con el título *Comentario #1* (o el número que corresponda).
+2. Escriba el comentario en el recuadro.
+3. Repita los pasos anteriores para agregar más comentarios. No hay un límite en la cantidad de comentarios.
+4. Para eliminar un comentario, presione el ícono del tacho de basura ubicado a su derecha.
+
+### Consideraciones sobre los comentarios
+
+- No deje comentarios en blanco: si agrega un comentario vacío, el sistema mostrará el mensaje *"El comentario no puede estar vacío."* y no permitirá registrar al cliente. Escríbalo o elimínelo antes de presionar **Enviar**.
+- Si un comentario supera los 500 caracteres, el sistema mostrará el mensaje *"El comentario no puede exceder los 500 caracteres."*
+- Los comentarios se numeran según el orden en que aparecen en pantalla. Al eliminar uno, los siguientes se vuelven a numerar.
+- Al modificar un cliente, se muestran los comentarios que ya tenía registrados. Al guardar, los comentarios quedan exactamente como se ven en pantalla: los que se hayan eliminado del formulario se borran definitivamente.
 
 ---
 
