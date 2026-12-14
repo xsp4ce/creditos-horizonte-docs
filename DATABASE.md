@@ -499,7 +499,6 @@ INSERT INTO loan_code_sequences (prefix, last_number) VALUES ('P', 0), ('R', 0),
 | Campo | Tipo Java | Tipo BD | Nullable | Notas |
 |---|---|---|---|---|
 | id | UUID | uuid | PK | |
-| agent_sub | String | varchar(150) | NOT NULL | Subject del JWT del agente |
 | date | LocalDate | date | NOT NULL | |
 | charge | BigDecimal | numeric(12,2) | NOT NULL | default 0. Cobros realizados |
 | commission | BigDecimal | numeric(12,2) | NOT NULL | default 0 |
@@ -513,12 +512,13 @@ INSERT INTO loan_code_sequences (prefix, last_number) VALUES ('P', 0), ('R', 0),
 | credit | BigDecimal | numeric(12,2) | NOT NULL | default 0 |
 | total_expenses | BigDecimal | numeric(12,2) | NOT NULL | Suma de gastos |
 | balance | BigDecimal | numeric(12,2) | NOT NULL | total_income - total_expenses |
-| created_at/by/by_name | — | — | — | |
+| bank_balance | BigDecimal | numeric(12,2) | NULL | Saldo bancario; base del cálculo del ITF. Registros anteriores a V033 en NULL |
+| created_at/by/by_name | — | timestamptz (at) | — | `created_by` = agente dueño |
 | updated_at/by/by_name | — | — | — | |
 | version | Long | bigint | NOT NULL | default 1 |
 
-**Constraints:** `UNIQUE(agent_sub, date)`
-**Indexes:** `idx_agent_daily_records_sub_date`
+**Constraints:** `uq_agent_daily_records_created_by_date` UNIQUE(created_by, date)
+**Indexes:** `idx_agent_daily_records_created_by_date`
 
 ---
 
@@ -527,24 +527,20 @@ INSERT INTO loan_code_sequences (prefix, last_number) VALUES ('P', 0), ('R', 0),
 | Campo | Tipo Java | Tipo BD | Nullable | Notas |
 |---|---|---|---|---|
 | id | UUID | uuid | PK | |
-| agent_sub | String | varchar(150) | NOT NULL | Subject del JWT del agente |
 | date | LocalDate | date | NOT NULL | |
-| caja_anterior | BigDecimal | numeric(12,2) | NOT NULL | default 0. Efectivo del día anterior |
-| dinero_entregado | BigDecimal | numeric(12,2) | NOT NULL | default 0. Dinero entregado al agente |
-| cobranza | BigDecimal | numeric(12,2) | NOT NULL | default 0. Total cobrado |
-| abono_agente | BigDecimal | numeric(12,2) | NOT NULL | default 0. Abono del agente |
-| cargo_agente | BigDecimal | numeric(12,2) | NOT NULL | default 0. Cargo al agente |
-| vales | BigDecimal | numeric(12,2) | NOT NULL | default 0. Desembolsos (préstamos) |
-| devoluciones | BigDecimal | numeric(12,2) | NOT NULL | default 0. Devoluciones pagadas |
-| dinero_en_caja | BigDecimal | numeric(12,2) | NOT NULL | default 0. Efectivo resultante |
-| created_at/by/by_name | — | — | — | |
+| previous_cash | BigDecimal | numeric(12,2) | NOT NULL | default 0. Efectivo del día anterior |
+| cash_delivered | BigDecimal | numeric(12,2) | NOT NULL | default 0. Dinero entregado al agente |
+| collections | BigDecimal | numeric(12,2) | NOT NULL | default 0. Total cobrado |
+| agent_credit | BigDecimal | numeric(12,2) | NOT NULL | default 0. Abono del agente |
+| agent_charge | BigDecimal | numeric(12,2) | NOT NULL | default 0. Cargo al agente |
+| vouchers | BigDecimal | numeric(12,2) | NOT NULL | default 0. Desembolsos (préstamos) |
+| refunds | BigDecimal | numeric(12,2) | NOT NULL | default 0. Devoluciones pagadas |
+| cash_on_hand | BigDecimal | numeric(12,2) | NOT NULL | default 0. Efectivo resultante |
+| created_at/by/by_name | — | — | — | `created_by` = agente dueño |
 | updated_at/by/by_name | — | — | — | |
 | version | Long | bigint | NOT NULL | default 1 |
 
-**Constraints:** `UNIQUE(agent_sub, date)`
-**Indexes:** `idx_balance_daily_records_sub_date`
-
-**Nota:** Las columnas están en español en BD. El mapper Java usa `@Column("caja_anterior")` etc.
+**Constraints:** ninguno además de la PK (el UNIQUE sobre agent_sub se eliminó con la columna en V016).
 
 **Cálculo (balance del agente):** al crear y con `POST /api/v1/balances/{id}/recalculate`, filtrando por el `created_by` del balance (el agente dueño):
 - `previous_cash` = `cash_on_hand` del balance del mismo agente con fecha − 1; si no existe, 0.
@@ -680,9 +676,12 @@ Se genera automáticamente para la fecha elegida (y se puede **Recalcular**; no 
 | qty_020 | int | integer | NOT NULL | default 0. Monedas S/0.20 |
 | qty_010 | int | integer | NOT NULL | default 0. Monedas S/0.10 |
 | total | BigDecimal | numeric(12,2) | NOT NULL | Total calculado |
-| created_at/by/by_name | — | — | — | `created_by_name` = claim `https://www.creditoshorizonte.com/name` del token |
+| created_at/by/by_name | — | timestamptz (at) | — | `created_by_name` = claim `https://www.creditoshorizonte.com/name` del token |
 | updated_at/by/by_name | — | — | — | |
 | version | Long | bigint | NOT NULL | default 1 |
+
+**Constraints:** `uq_cash_box_created_by_date` UNIQUE(created_by, date)
+**Indexes:** `idx_cash_box_created_by_date`
 
 **Cuadre:** al crear o editar, el `total` debe ser igual al `balance` del registro de `agent_daily_records` del dueño en esa fecha. Si no existe ese registro o el `balance_daily_records` del dueño en esa fecha → 409 `Primero registra Agentes y Balance de esta fecha`. Si no coincide → no se guarda, 409 `La caja no coincide` y se crea una `notifications` `CASH_BOX_MISMATCH` para ADMIN. Toda caja guardada coincide; la respuesta no expone el saldo esperado. `GET /api/v1/cash-boxes/readiness?date=` dice si el usuario ya puede guardar caja ese día.
 
@@ -874,11 +873,11 @@ loan_charge_config (standalone, N activos)
 loan_invoice_series (standalone, contadores por serie)
 loan_code_sequences (standalone, contadores por prefix)
 
-agent_daily_records (standalone por agent_sub + date)
-balance_daily_records (standalone por agent_sub + date)
+agent_daily_records (standalone por created_by + date)
+balance_daily_records (standalone por created_by + date)
   |-- balance_income_lines (N, cascade delete)
   |-- balance_expense_lines (N, cascade delete)
-cash_box (standalone por date)
+cash_box (standalone por created_by + date)
 ```
 
 ---
@@ -894,8 +893,8 @@ cash_box (standalone por date)
 | `UNIQUE(customer_id)` | customer_financial_info | UNIQUE | (customer_id) |
 | `loan_rate_config_code_active_unique` | loan_rate_config | UNIQUE | (code, active) |
 | `UNIQUE(serie, numero)` | loan_invoices | UNIQUE | (serie, numero) |
-| `UNIQUE(agent_sub, date)` | agent_daily_records | UNIQUE | (agent_sub, date) |
-| `UNIQUE(agent_sub, date)` | balance_daily_records | UNIQUE | (agent_sub, date) |
+| `uq_agent_daily_records_created_by_date` | agent_daily_records | UNIQUE | (created_by, date) |
+| `uq_cash_box_created_by_date` | cash_box | UNIQUE | (created_by, date) |
 
 Cuando se agreguen más constraints, registrar en `ConstraintConstants.java` y agregar un `if` en `ExceptionMapper.mapDataIntegrityError()`.
 

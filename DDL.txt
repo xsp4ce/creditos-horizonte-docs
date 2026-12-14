@@ -22,7 +22,6 @@ create table agent_daily_records
 (
     id              uuid                     not null
         primary key,
-    agent_sub       varchar(150)             not null,
     date            date                     not null,
     charge          numeric(12, 2) default 0 not null,
     commission      numeric(12, 2) default 0 not null,
@@ -36,52 +35,49 @@ create table agent_daily_records
     credit          numeric(12, 2) default 0 not null,
     total_expenses  numeric(12, 2)           not null,
     balance         numeric(12, 2)           not null,
+    created_at      timestamp with time zone,
+    created_by      varchar(100),
+    updated_at      timestamp with time zone,
+    updated_by      varchar(100),
+    version         bigint         default 1 not null,
+    created_by_name varchar(150),
+    updated_by_name varchar(150),
+    bank_balance    numeric(12, 2),
+    constraint uq_agent_daily_records_created_by_date
+        unique (created_by, date)
+);
+
+alter table agent_daily_records
+    owner to postgres;
+
+create index idx_agent_daily_records_created_by_date
+    on agent_daily_records (created_by, date);
+
+-- auto-generated definition
+create table balance_daily_records
+(
+    id              uuid                     not null
+        primary key,
+    date            date                     not null,
+    previous_cash   numeric(12, 2) default 0 not null,
+    cash_delivered  numeric(12, 2) default 0 not null,
+    collections     numeric(12, 2) default 0 not null,
+    agent_credit    numeric(12, 2) default 0 not null,
+    agent_charge    numeric(12, 2) default 0 not null,
+    vouchers        numeric(12, 2) default 0 not null,
+    refunds         numeric(12, 2) default 0 not null,
+    cash_on_hand    numeric(12, 2) default 0 not null,
     created_at      timestamp,
     created_by      varchar(100),
     updated_at      timestamp,
     updated_by      varchar(100),
     version         bigint         default 1 not null,
     created_by_name varchar(150),
-    updated_by_name varchar(150),
-    unique (agent_sub, date)
-);
-
-alter table agent_daily_records
-    owner to postgres;
-
-create index idx_agent_daily_records_sub_date
-    on agent_daily_records (agent_sub, date);
-
--- auto-generated definition
-create table balance_daily_records
-(
-    id               uuid                     not null
-        primary key,
-    agent_sub        varchar(150)             not null,
-    date             date                     not null,
-    caja_anterior    numeric(12, 2) default 0 not null,
-    dinero_entregado numeric(12, 2) default 0 not null,
-    cobranza         numeric(12, 2) default 0 not null,
-    abono_agente     numeric(12, 2) default 0 not null,
-    cargo_agente     numeric(12, 2) default 0 not null,
-    vales            numeric(12, 2) default 0 not null,
-    devoluciones     numeric(12, 2) default 0 not null,
-    dinero_en_caja   numeric(12, 2) default 0 not null,
-    created_at       timestamp,
-    created_by       varchar(100),
-    updated_at       timestamp,
-    updated_by       varchar(100),
-    version          bigint         default 1 not null,
-    created_by_name  varchar(150),
-    updated_by_name  varchar(150),
-    unique (agent_sub, date)
+    updated_by_name varchar(150)
 );
 
 alter table balance_daily_records
     owner to postgres;
-
-create index idx_balance_daily_records_sub_date
-    on balance_daily_records (agent_sub, date);
 
 -- auto-generated definition
 create table balance_expense_lines
@@ -174,17 +170,22 @@ create table cash_box
     qty_020         integer default 0 not null,
     qty_010         integer default 0 not null,
     total           numeric(12, 2)    not null,
-    created_at      timestamp,
+    created_at      timestamp with time zone,
     created_by      varchar(100),
-    updated_at      timestamp,
+    updated_at      timestamp with time zone,
     updated_by      varchar(100),
     version         bigint  default 1 not null,
     created_by_name varchar(150),
-    updated_by_name varchar(150)
+    updated_by_name varchar(150),
+    constraint uq_cash_box_created_by_date
+        unique (created_by, date)
 );
 
 alter table cash_box
     owner to postgres;
+
+create index idx_cash_box_created_by_date
+    on cash_box (created_by, date);
 
 -- auto-generated definition
 create table contract_types
