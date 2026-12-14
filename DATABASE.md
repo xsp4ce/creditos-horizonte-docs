@@ -590,7 +590,7 @@ INSERT INTO loan_code_sequences (prefix, last_number) VALUES ('P', 0), ('R', 0),
 
 ### general_balance_daily_records
 
-(V034) Balance General del administrador. Mismos campos que `balance_daily_records`; un solo registro por fecha (se asume un único usuario ADMIN). Aplicada en metro el 15/11/2026; pendiente en producción.
+(V034) Balance General del administrador. Mismos campos que `balance_daily_records`; un solo registro por fecha (se asume un único usuario ADMIN). Aplicada en metro el 15/11/2026 y en producción el 13/12/2026.
 
 Se genera automáticamente para la fecha elegida (y se puede **Recalcular**; no hay edición manual de montos):
 - `cash_delivered` = suma de `agent_daily_records.withdrawals` de todos los agentes con esa fecha.

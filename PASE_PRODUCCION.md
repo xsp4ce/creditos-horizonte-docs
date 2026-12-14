@@ -1,5 +1,7 @@
 # Pase a producción — pendiente
 
+**13/12/2026:** migraciones aplicadas en `trolley` en una sola transacción (BD vacía, 0 registros): V011–V016 (sin los `ADD COLUMN created_by_name/updated_by_name`, ya existían) y V033–V041. Verificado con la consulta del paso 3: igual que `metro`. Falta: variables en Railway, merge `dev` → `main` (backend y frontend) y verificación (paso 5). El reporte de estado (`/api/v1/status-reports`, solo ADMIN) no requiere migración.
+
 Cambios hechos entre el 13/11/2026 y el 15/11/2026 que todavía no están en producción (`trolley.proxy.rlwy.net`).
 Ya están probados a mano contra la base de pruebas (`metro`).
 
