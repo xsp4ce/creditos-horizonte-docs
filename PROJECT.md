@@ -553,6 +553,30 @@ Estado al 26/10/2026: produccion funcionando en `https://www.creditoshorizonte.c
 
 ---
 
+## MODULO: STATUS REPORTS (Reporte de estado)
+
+Solo ADMIN: el endpoint usa `HAS_ADMIN`, la página `/dashboard/status-report` redirige a `/dashboard/home` si el usuario no es ADMIN y el sidebar oculta la opción (`adminOnly`).
+
+### Endpoints
+
+#### GET /api/v1/status-reports?year=&month=
+- **Rol**: HAS_ADMIN
+- **Output**: StatusReportResponse (items, totales y cantidad por estado). Mes inválido → 400.
+
+### Reglas
+- Préstamos del mes: activos en algún momento del mes. `status <> 'REVERSED'`, `start_date` ≤ fin de mes y, si está PAID o RENEWED, su último pago (fecha de cierre) ≥ inicio de mes.
+- Monto = `total_payment` (capital + intereses proyectados). Cuota = `monthly_payment`.
+- Estado (por la cuota del mes):
+  - RENEWED (Renovado): préstamo RENEWED cuya renovación cae en el mes.
+  - PAID (Cancelado): préstamo PAID cerrado en el mes, o todas sus cuotas con vencimiento en el mes están PAID con `paid_date` ≤ fin de mes.
+  - PENDING (Pendiente): todo lo demás (incluye stand by y préstamos sin cuota que venza en el mes).
+- Importe: solo se llena la columna del estado.
+  - Cancelado y pendiente: monto del último pago con `amount > 0` y `paid_date` ≤ fin de mes (0 si no hay).
+  - Renovado: deuda cerrada por la renovación = `total_applied + credit_amount` del pago de renovación (capital + interés + mora pendientes − saldo a favor).
+- Total clientes = número de filas (un cliente con dos préstamos cuenta dos veces).
+
+---
+
 ## MODULO: KARDEX
 
 ### Endpoints
@@ -989,6 +1013,7 @@ src/main/java/com/creditoshorizonte/backend/
   balance/                        # Balance diario (caja, ingresos, gastos)
   cashbox/                        # Arqueo de caja (denominaciones)
   report/                         # Reportes (operaciones diarias, cartera)
+  statusreport/                   # Reporte de estado mensual (solo ADMIN)
   kardex/                         # Kardex de prestamos
   system/                         # Configuracion del sistema (tasas, cargos, series)
   catalog/                        # Datos de catalogo (tipos de documento, bancos, etc.)
